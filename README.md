@@ -12,4 +12,12 @@ A personal manifestation app. Describe the life you want and Lumen writes a shor
 
 ## Running it
 
-It is a single `index.html` with no build step. Story writing, narration voices and the synced library use claude.ai artifact capabilities, so they work when the page runs as a Claude artifact. Opened elsewhere, the soundscapes and browser speech still work and saved stories fall back to local storage.
+A single `index.html` with no build step, so it runs on GitHub Pages as is.
+
+Stories are written in one of three ways, in this order:
+
+1. As a Claude artifact on claude.ai, Claude writes them directly.
+2. Anywhere else, if you paste a Claude API key under "Claude API key", the page calls the Anthropic API from your browser. The key is kept in that browser's local storage only.
+3. With no key, a built-in writer creates the story offline.
+
+Narration uses Claude voices inside claude.ai and the browser's own speech voice elsewhere. Saved stories sync inside claude.ai and stay in local storage elsewhere.

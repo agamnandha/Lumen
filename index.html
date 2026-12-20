@@ -56,6 +56,7 @@ textarea{min-height:120px;resize:vertical}
 .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
 .actions{display:flex;gap:10px;align-items:center;margin-top:24px;flex-wrap:wrap}
 .note{color:var(--soft);font-size:14px}
+.keybox{margin-top:18px}.keybox summary{cursor:pointer;font-weight:500;min-height:44px;display:flex;align-items:center;gap:6px}.keybox summary small{font-weight:400;color:var(--soft)}.keybox input{width:100%;font-size:16px;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 </style>
 <section class="wrap main" id="v-create">
   <div class="intro">
@@ -76,6 +77,11 @@ textarea{min-height:120px;resize:vertical}
         <div><label for="len">Length</label>
           <select id="len"><option value="320">About 2 minutes</option><option value="600">About 4 minutes</option><option value="900">About 6 minutes</option></select></div>
       </div>
+      <details class="keybox">
+        <summary>Claude API key <small>optional, for richer stories</small></summary>
+        <input type="password" id="apikey" autocomplete="off" placeholder="sk-ant-...">
+        <p class="note">Stays in this browser only and is sent straight to Anthropic. Without a key, Lumen writes your story with its built-in writer.</p>
+      </details>
       <div class="actions">
         <button class="go" id="write" type="submit">Write my story</button>
         <span class="note" id="status"></span>
@@ -199,7 +205,7 @@ function render(s,now=-1){
   const box=$("story");box.innerHTML="";
   s.paras.forEach((p,i)=>{const el=document.createElement("p");el.textContent=p;if(i===now)el.className="now";box.appendChild(el)});
   const ok=s.paras.length>0;
-  $("play").disabled=!ok;$("save").disabled=!ok||!!s.id;$("moreCards").disabled=!ok||!sample;
+  $("play").disabled=!ok;$("save").disabled=!ok||!!s.id;$("moreCards").disabled=!ok;
 }
 function parse(text){
   const t=text.replace(/\r/g,"").trim();const i=t.indexOf("\n");
@@ -208,12 +214,70 @@ function parse(text){
   return {title,paras:body.split(/\n\s*\n|\n/).map(x=>x.replace(/^[*#\s]+/,"").trim()).filter(Boolean)};
 }
 
+// API key (kept in this browser only)
+try{$("apikey").value=localStorage.getItem("lumen-key")||""}catch{}
+$("apikey").addEventListener("change",()=>{try{localStorage.setItem("lumen-key",$("apikey").value.trim())}catch{}});
+
+// ask Claude: artifact capability first, then the viewer's own API key; null means use the built-in writer
+async function ask(prompt,maxTokens,onPart){
+  if(sample){const r=await sample(prompt,{modelTier:"default",cache:false,onText:onPart?({text})=>{if(text&&text!=="Thinking...")onPart(text)}:undefined});return r.text}
+  const key=$("apikey").value.trim();if(!key)return null;
+  const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},body:JSON.stringify({model:"claude-sonnet-5-5",max_tokens:maxTokens,messages:[{role:"user",content:prompt}]})});
+  if(!r.ok)throw{code:r.status===401||r.status===403?"bad_key":r.status===429?"rate_limited":"api"};
+  const j=await r.json();return (j.content||[]).map(c=>c.text||"").join("");
+}
+
+// built-in writer
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const shuffle=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
+function you(s){
+  return s.replace(/[.!\s]+$/,"").replace(/\bI am\b/gi,"you are").replace(/\bI'm\b|\bI’m\b/gi,"you’re").replace(/\bI've\b|\bI’ve\b/gi,"you’ve").replace(/\bI'll\b|\bI’ll\b/gi,"you’ll")
+    .replace(/\bmyself\b/gi,"yourself").replace(/\bmine\b/gi,"yours").replace(/\bmy\b/gi,"your").replace(/\bme\b/gi,"you").replace(/\bI\b/g,"you").replace(/\bwe\b/gi,"you").replace(/\bour\b/gi,"your");
+}
+function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
+const AREA_P={
+  Love:["There’s a softness to your days now. Someone knows how you take your tea, which songs make you quiet, what you mean when you go silent. You don’t have to explain yourself. You are simply known, and loved for exactly who you are."],
+  Money:["You open your banking app without bracing yourself. The number is calm and steady, more than enough. You pay for things without the old flinch, and you notice how much lighter your shoulders feel when money is simply something that works for you."],
+  Career:["At work, people turn to you. Your ideas land in the room, and you watch them become real things. There’s a quiet pride in it, not loud or showy, just the steady knowledge that you are good at this and that it matters."],
+  Studies:["You walk across the campus with your bag over one shoulder, past old stone buildings and students laughing on the grass. You belong here. The lecture halls, the late-night problem sets, the friends you haven’t met yet: all of it is yours now."],
+  Home:["You turn the key and step inside. The light falls across the floor exactly the way you pictured it. Every corner feels like you, the books, the plants by the window, the quiet. This is home, and it is yours."],
+  Health:["Your body feels strong and easy today. You take the stairs two at a time without thinking about it. You sleep deeply, you wake rested, and there’s a steady energy in you that carries you through the whole day."],
+  Travel:["You step out into a city you used to only see in photos. The air smells different, the streets hum in a language you’re still learning, and you wander without a plan, because you have all the time you need."],
+  Confidence:["You walk into the room and take up your space. When you speak, your voice is steady. You don’t replay conversations at night any more. You trust yourself, and it shows in everything you do."]
+};
+const SCENES=[
+  n=>`You make something warm to drink and hold the cup in both hands. Steam curls up into the morning light. Outside, the world is waking up too, a bird somewhere, a door closing down the street, and everything feels unhurried.`,
+  n=>`You step outside and the air is cool against your face. You walk without rushing, noticing the small things: the colour of the sky, the leaves moving, the way your feet feel on the ground. ${n?n+", y":"Y"}ou feel completely present.`,
+  n=>`At some point in the afternoon you stop and simply look around. This is the life you used to imagine. It isn’t a dream any more. It’s Tuesday, it’s ordinary, and it is exactly what you hoped for.`,
+  n=>`Your phone lights up with a message, and you smile before you even read it. People are proud of you. You let yourself feel it fully, without brushing it off, because you earned this.`,
+  n=>`You catch your reflection in a window and almost don’t recognise the calm in your own face. The worry that used to sit behind your eyes is gone. In its place is something steady and sure.`,
+  n=>`You remember the version of you who used to wonder if this would ever happen. You wish you could tell them: keep going, it works out. Better than you imagine.`,
+  n=>`The evening comes in slowly, gold turning to blue. You put on music you love and let it fill the room. There is nowhere else you need to be.`
+];
+function localStory(name,people,desire,area,words){
+  const N=name.trim(),Q=cap(desire.trim().replace(/[.!\s]+$/,"")),ppl=people.split(/,|\band\b/).map(s=>s.trim()).filter(Boolean);
+  const pl=ppl.length>1?ppl.slice(0,-1).join(", ")+" and "+ppl[ppl.length-1]:ppl[0];
+  const T=pick({Love:["The Love You Called In","Known and Held"],Money:["More Than Enough","The Easy Abundance"],Career:["The Work You Were Made For","Your Name on the Door"],Studies:["The Letter That Came","Where You Belong"],Home:["The Key in Your Hand","Home at Last"],Health:["Strong and Easy","A Body That Carries You"],Travel:["The City You Dreamed Of","Somewhere New"],Confidence:["Taking Up Your Space","Steady and Sure"]}[area]||["The Day It Came True"]);
+  const out=[];
+  out.push(`${N?N+", it’s":"It’s"} morning, and soft light is coming in through the window. You wake slowly, without the old knot in your chest, because you already know: it’s done. It happened.`);
+  out.push(`You remember writing it down: “${Q}.” Back then it was a wish. Now it’s simply your life. You say it quietly to yourself, just to hear it, and it sounds as true as your own name. Take a breath and let it settle into you.`);
+  out.push(...(AREA_P[area]||[]));
+  if(pl)out.push(`Later you see ${pl}. They can tell before you say a word. There’s a hug, a laugh you can’t hold in, and that warm feeling of being completely understood by the people who were with you all along.`);
+  const n=Math.max(1,Math.round((words-260)/60));
+  out.push(...shuffle(SCENES).slice(0,n).map(f=>f(N)));
+  out.push(`Tonight, before you sleep, you breathe in slowly and breathe out even slower. Everything you asked for is here. This is your life now${N?", "+N:""}. Rest in it. Tomorrow you get to wake up inside it again.`);
+  return T+"\n\n"+out.join("\n\n");
+}
+function localCards(desire,area){
+  const d=desire.replace(/[.!\s]+$/,"");
+  return shuffle([`${cap(d.replace(/^\s*(getting|to get)\s+/i,"I have "))}.`.replace(/^I have I/,"I"),"Everything I’m working towards is already on its way to me.","I am calm, capable and ready for what I asked for.","I give myself permission to have the life I want.",{Love:"I am easy to love and I let love in.",Money:"Money comes to me easily and stays.",Career:"My work matters and people notice it.",Studies:"I belong in the places I dreamed of studying.",Home:"I live in a home that feels like me.",Health:"My body is strong, rested and well.",Travel:"The world is open to me and I explore it freely.",Confidence:"I trust myself completely."}[area]||"I trust the path I’m on.","Each day I take one more step, and it adds up.","I already am the person who has this."]).slice(0,6);
+}
+
 // write
 $("f").addEventListener("submit",async e=>{
   e.preventDefault();
   const name=$("name").value.trim(),people=$("people").value.trim(),desire=$("desire").value.trim();
   if(!desire){status("Write what you’re calling in first.");$("desire").focus();return}
-  if(!sample){status("Story writing needs Claude, which isn’t available in this view.");return}
   stopAll();
   const words=+$("len").value;
   const prompt=`Write a personalised manifestation story to be read aloud.
@@ -232,11 +296,12 @@ Format: first line is a 3 to 6 word title with no quotation marks. Then a blank 
   $("write").disabled=true;status("Writing…");
   $("title").textContent="Writing your story…";$("story").innerHTML="";
   try{
-    const r=await sample(prompt,{modelTier:"default",cache:false,onText:({text})=>{if(text&&text!=="Thinking...")render(parse(text))}});
-    cur={...parse(r.text),name,people,desire,area,voice:$("voice").value,at:Date.now()};
+    let text=await ask(prompt,Math.round(words*2.2)+200,t=>render(parse(t)));
+    if(text===null)text=localStory(name,people,desire,area,words);
+    cur={...parse(text),name,people,desire,area,voice:$("voice").value,at:Date.now()};
     render(cur);status("Ready. Press Listen.");cards=[];renderCards();
   }catch(err){
-    status(err.code==="rate_limited"?"Too many requests. Wait a minute and try again.":err.code==="not_granted"?"Claude access was turned off for this page.":"Couldn’t write the story. Try again.");
+    status(err.code==="bad_key"?"That API key didn’t work. Check it, or clear it to use the built-in writer.":err.code==="rate_limited"?"Too many requests. Wait a minute and try again.":err.code==="not_granted"?"Claude access was turned off for this page.":"Couldn’t write the story. Try again.");
     if(!cur)$("title").textContent="Your story will appear here";else render(cur);
   }finally{$("write").disabled=false}
 });
@@ -304,10 +369,12 @@ const step=dir=>{const d=$("deck"),w=d.querySelector(".card");if(w)d.scrollBy({l
 $("prev").addEventListener("click",()=>step(-1));$("next").addEventListener("click",()=>step(1));
 $("deck").addEventListener("keydown",e=>{if(e.key==="ArrowRight")step(1);if(e.key==="ArrowLeft")step(-1)});
 $("moreCards").addEventListener("click",async()=>{
-  if(!cur||!sample)return;const b=$("moreCards");b.disabled=true;b.textContent="Making…";
+  if(!cur)return;const b=$("moreCards");b.disabled=true;b.textContent="Making…";
   try{
-    const v=await sample.json(`From this goal, write 6 short affirmations. First person ("I"), present tense, specific to the goal, each under 14 words, calm and believable, no emoji. Return a JSON array of 6 strings only.\nGoal: ${cur.desire}\nArea: ${cur.area}`,{modelTier:"default"});
-    if(Array.isArray(v))cards=v.map(String).slice(0,8);
+    const t=await ask(`From this goal, write 6 short affirmations. First person ("I"), present tense, specific to the goal, each under 14 words, calm and believable, no emoji. Return only a JSON array of 6 strings.\nGoal: ${cur.desire}\nArea: ${cur.area}`,600);
+    let v=null;if(t!==null){try{v=JSON.parse(t.slice(t.indexOf("["),t.lastIndexOf("]")+1))}catch{}}
+    if(!Array.isArray(v))v=localCards(cur.desire,cur.area);
+    cards=v.map(String).slice(0,8);
     if(cur.id&&db)saveDoc({...cur,cards});cur.cards=cards;renderCards();
   }catch(err){$("cardsIntro").textContent="Couldn’t make affirmations. Try again."}
   finally{b.disabled=false;b.textContent="Make new affirmations"}
@@ -353,7 +420,7 @@ stories=mem;renderLib();renderCards();
 // capabilities
 (async()=>{
   const C=window.claude;if(!C)return;
-  C.use("sample").then(s=>{sample=s;if(!s)status("Story writing isn’t available in this view.")});
+  C.use("sample").then(s=>{sample=s});
   C.use("tts").then(t=>{tts=t;if(t){t.onLine(({id})=>hl(id))}renderCards()});
   const [d,u]=await Promise.all([C.use("db"),C.use("user")]);
   if(d&&u){
